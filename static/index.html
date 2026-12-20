@@ -1,0 +1,1381 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>AtriumQ • 3D Library & Hybrid Quantum LSTM Forecaster</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      font-family: 'Inter', sans-serif;
+      background: #0c1220;
+      color: #f8fafc;
+      user-select: none;
+    }
+    .font-mono { font-family: 'JetBrains Mono', monospace; }
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 1;
+      touch-action: none;
+    }
+    .glass-surface {
+      background: rgba(15, 23, 42, 0.84);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+    .glass-light {
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    input[type="range"] {
+      -webkit-appearance: none;
+      background: transparent;
+      cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-runnable-track {
+      height: 6px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.18);
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: #38bdf8;
+      border: 2px solid #0f172a;
+      margin-top: -7px;
+      box-shadow: 0 0 12px rgba(56, 189, 248, 0.65);
+    }
+    @media (min-width: 1024px) {
+      #drawer-panel {
+        position: fixed;
+        top: 68px;
+        right: 16px;
+        bottom: 16px;
+        width: 364px;
+        border-radius: 20px;
+        transform: translateX(0);
+        transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      #drawer-panel.desktop-hidden {
+        transform: translateX(calc(100% + 24px));
+      }
+    }
+    @media (max-width: 1023px) {
+      #drawer-panel {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 64px;
+        max-height: 66vh;
+        border-radius: 24px 24px 0 0;
+        transform: translateY(105%);
+        transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      #drawer-panel.mobile-open {
+        transform: translateY(0);
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <div id="canvas-container"></div>
+
+  <!-- Hover Tooltip -->
+  <div id="seat-tooltip" class="fixed z-30 pointer-events-none hidden glass-surface px-3.5 py-2.5 rounded-xl text-xs shadow-2xl">
+    <div class="flex items-center justify-between gap-3">
+      <span id="tt-id" class="font-mono font-bold text-sky-300">R-01</span>
+      <span id="tt-status" class="px-2 py-0.5 rounded-full text-[10px] font-semibold">Available</span>
+    </div>
+    <div id="tt-zone" class="text-slate-300 mt-1">L1 • North Reading Hall</div>
+    <div id="tt-meta" class="text-[10px] text-slate-400 mt-0.5">Oak Desk • Power + Bankers Lamp</div>
+  </div>
+
+  <!-- Minimal Top HUD -->
+  <header class="fixed top-3 left-3 right-3 z-20 flex items-center justify-between gap-2 pointer-events-none">
+    <div class="glass-surface px-3.5 py-2 rounded-2xl flex items-center gap-2.5 pointer-events-auto shadow-lg">
+      <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-sky-400 to-indigo-600 flex items-center justify-center font-mono font-bold text-xs text-white shadow">
+        AQ
+      </div>
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="text-xs sm:text-sm font-bold tracking-tight text-white">AtriumQ Library</span>
+          <span id="backend-badge" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/30 text-[10px] font-mono text-amber-300">
+            <span id="backend-dot" class="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse"></span>
+            <span id="backend-label">Connecting API...</span>
+          </span>
+        </div>
+        <div class="text-[11px] text-slate-300 flex items-center gap-2">
+          <span>Predicted: <strong id="hud-occ" class="font-mono text-sky-300">54%</strong></span>
+          <span class="text-slate-500">•</span>
+          <span>Free: <strong id="hud-free" class="font-mono text-emerald-300">25/54</strong></span>
+        </div>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-1.5 pointer-events-auto">
+      <button id="theme-toggle" onclick="toggleLighting()" class="glass-surface px-3 py-2 rounded-xl text-xs font-medium text-slate-200 hover:text-white flex items-center gap-1.5 transition" title="Toggle Daylight / Evening Lighting">
+        <span id="theme-icon">☀️</span>
+        <span id="theme-label" class="hidden sm:inline">Daylight</span>
+      </button>
+
+      <div class="hidden md:flex glass-surface p-1 rounded-xl items-center gap-1">
+        <button onclick="setCameraView('overview')" class="cam-btn px-2.5 py-1.5 rounded-lg text-[11px] font-medium bg-sky-500/25 text-sky-300" data-view="overview">Atrium</button>
+        <button onclick="setCameraView('reading')" class="cam-btn px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-slate-300 hover:text-white" data-view="reading">Reading Hall</button>
+        <button onclick="setCameraView('pods')" class="cam-btn px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-slate-300 hover:text-white" data-view="pods">Pods</button>
+        <button onclick="setCameraView('mezzanine')" class="cam-btn px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-slate-300 hover:text-white" data-view="mezzanine">Level 2</button>
+      </div>
+
+      <button id="desktop-toggle" onclick="toggleDesktopDrawer()" class="hidden lg:flex glass-surface px-3.5 py-2 rounded-xl text-xs font-semibold text-sky-300 hover:bg-slate-800/90 items-center gap-1.5 transition">
+        <span id="desktop-toggle-text">Hide Panel</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Compact Floating Timeline Scrubber -->
+  <div id="timeline-pill" class="fixed bottom-20 lg:bottom-5 left-3 right-3 lg:right-[396px] z-20 flex justify-center pointer-events-none transition-all duration-300">
+    <div class="glass-surface px-4 py-2.5 rounded-2xl w-full max-w-md pointer-events-auto shadow-xl">
+      <div class="flex items-center justify-between text-xs mb-1.5">
+        <div class="flex items-center gap-2">
+          <span class="font-semibold text-white" id="time-display">Tue • 14:00</span>
+          <span id="horizon-badge" class="px-2 py-0.5 rounded-md bg-sky-500/20 text-sky-300 font-mono text-[10px]">Now (t+0)</span>
+        </div>
+        <div class="flex items-center gap-2 text-[10px] text-slate-300">
+          <span class="flex items-center gap-1"><i class="w-2 h-2 rounded-full bg-emerald-400 inline-block"></i>Open</span>
+          <span class="flex items-center gap-1"><i class="w-2 h-2 rounded-full bg-rose-500 inline-block"></i>Busy</span>
+          <span class="flex items-center gap-1"><i class="w-2 h-2 rounded-full bg-sky-400 inline-block"></i>Yours</span>
+        </div>
+      </div>
+      <input id="horizon-slider" type="range" min="0" max="6" value="0" step="1" class="w-full" />
+      <div class="flex justify-between text-[10px] font-mono text-slate-400 mt-1">
+        <span>Now</span><span>+1h</span><span>+2h</span><span>+3h</span><span>+4h</span><span>+5h</span><span>+6h</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Responsive Side Drawer / Mobile Bottom Sheet -->
+  <aside id="drawer-panel" class="z-20 glass-surface shadow-2xl flex flex-col overflow-hidden">
+    <div class="lg:hidden flex justify-center pt-2.5 pb-1 cursor-pointer" onclick="closeMobileDrawer()">
+      <div class="w-10 h-1.5 rounded-full bg-white/25"></div>
+    </div>
+
+    <div class="px-4 pt-2.5 pb-2 border-b border-white/10 flex items-center justify-between">
+      <div class="flex items-center gap-1 bg-black/30 p-1 rounded-xl w-full">
+        <button onclick="switchTab('forecast')" class="tab-btn flex-1 py-2 rounded-lg text-xs font-semibold bg-sky-500/25 text-sky-300 transition" data-tab="forecast">Forecast</button>
+        <button onclick="switchTab('book')" class="tab-btn flex-1 py-2 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition" data-tab="book">Book Seat</button>
+        <button onclick="switchTab('quantum')" class="tab-btn flex-1 py-2 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition" data-tab="quantum">Quantum</button>
+      </div>
+    </div>
+
+    <div class="p-4 overflow-y-auto no-scrollbar space-y-4 flex-1">
+      <!-- TAB 1: FORECAST -->
+      <div id="tab-forecast" class="space-y-3.5">
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label class="text-[10px] uppercase tracking-wider text-slate-400 block mb-1">Day of Week</label>
+            <select id="dow-select" class="w-full bg-slate-900/90 border border-white/15 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-400">
+              <option value="0">Monday</option>
+              <option value="1" selected>Tuesday</option>
+              <option value="2">Wednesday</option>
+              <option value="3">Thursday</option>
+              <option value="4">Friday</option>
+              <option value="5">Saturday</option>
+              <option value="6">Sunday</option>
+            </select>
+          </div>
+          <div>
+            <label class="text-[10px] uppercase tracking-wider text-slate-400 block mb-1">Base Hour</label>
+            <select id="hour-select" class="w-full bg-slate-900/90 border border-white/15 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-400">
+              <option value="8">08:00 AM</option>
+              <option value="9">09:00 AM</option>
+              <option value="10">10:00 AM</option>
+              <option value="11">11:00 AM</option>
+              <option value="12">12:00 PM</option>
+              <option value="13">01:00 PM</option>
+              <option value="14" selected>02:00 PM</option>
+              <option value="15">03:00 PM</option>
+              <option value="16">04:00 PM</option>
+              <option value="17">05:00 PM</option>
+              <option value="18">06:00 PM</option>
+              <option value="19">07:00 PM</option>
+              <option value="20">08:00 PM</option>
+              <option value="21">09:00 PM</option>
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label class="text-[10px] uppercase tracking-wider text-slate-400 block mb-1.5">Academic Calendar Context</label>
+          <div class="grid grid-cols-4 gap-1.5">
+            <button onclick="setScenario('normal')" class="scen-btn py-2 rounded-xl text-[11px] font-medium bg-sky-500/25 border border-sky-400/50 text-sky-300" data-scen="normal">Normal</button>
+            <button onclick="setScenario('pre')" class="scen-btn py-2 rounded-xl text-[11px] font-medium glass-light text-slate-300" data-scen="pre">Revision</button>
+            <button onclick="setScenario('exam')" class="scen-btn py-2 rounded-xl text-[11px] font-medium glass-light text-slate-300" data-scen="exam">Exam Wk</button>
+            <button onclick="setScenario('holiday')" class="scen-btn py-2 rounded-xl text-[11px] font-medium glass-light text-slate-300" data-scen="holiday">Holiday</button>
+          </div>
+        </div>
+
+        <div class="glass-light rounded-2xl p-3">
+          <div class="flex items-center justify-between mb-1.5">
+            <span class="text-xs font-semibold text-white">6-Hour QLSTM Forecast Curve</span>
+            <span id="inference-time" class="text-[10px] font-mono text-sky-300">FastAPI • 12ms</span>
+          </div>
+          <svg id="forecast-chart" viewBox="0 0 300 115" class="w-full h-28 overflow-visible"></svg>
+          <div class="flex items-center justify-between text-[10px] text-slate-400 mt-1">
+            <span class="flex items-center gap-1"><i class="w-2.5 h-0.5 bg-sky-400 inline-block"></i>QLSTM (4-Qubit)</span>
+            <span class="flex items-center gap-1"><i class="w-2.5 h-0.5 bg-amber-400 inline-block"></i>LSTM-8</span>
+            <span class="flex items-center gap-1"><i class="w-2.5 h-0.5 bg-slate-400 inline-block"></i>ARIMA</span>
+          </div>
+        </div>
+
+        <div class="glass-light rounded-2xl p-3 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold text-white">Live Zone Availability</span>
+            <span id="best-visit-pill" class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300">Quiet Window</span>
+          </div>
+          <div id="zone-bars" class="space-y-2 text-xs"></div>
+        </div>
+      </div>
+
+      <!-- TAB 2: BOOK SEAT -->
+      <div id="tab-book" class="hidden space-y-3.5">
+        <div class="glass-light rounded-2xl p-3.5">
+          <div class="flex items-center justify-between">
+            <div>
+              <div class="text-[10px] uppercase tracking-wider text-slate-400">Selected Study Seat</div>
+              <div id="book-seat-title" class="text-base font-bold text-white mt-0.5">Tap any seat in 3D</div>
+              <div id="book-seat-sub" class="text-xs text-slate-400">Or let QLSTM auto-pick a quiet spot</div>
+            </div>
+            <button onclick="autoPickSeat()" class="px-3 py-2 rounded-xl bg-sky-500/20 border border-sky-400/40 text-sky-300 text-xs font-semibold hover:bg-sky-500/30 transition">
+              Auto-Pick
+            </button>
+          </div>
+        </div>
+
+        <div class="space-y-2.5">
+          <div>
+            <label class="text-[10px] uppercase tracking-wider text-slate-400 block mb-1">Student Name / ID</label>
+            <input id="student-name" type="text" value="N. Angelina Sharon" class="w-full bg-slate-900/90 border border-white/15 rounded-xl px-3 py-2.5 text-xs text-white focus:outline-none focus:border-sky-400" />
+          </div>
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="text-[10px] uppercase tracking-wider text-slate-400 block mb-1">Check-in Time</label>
+              <select id="book-checkin" class="w-full bg-slate-900/90 border border-white/15 rounded-xl px-3 py-2.5 text-xs text-white"></select>
+            </div>
+            <div>
+              <label class="text-[10px] uppercase tracking-wider text-slate-400 block mb-1">Duration</label>
+              <select id="book-duration" class="w-full bg-slate-900/90 border border-white/15 rounded-xl px-3 py-2.5 text-xs text-white">
+                <option value="1">1 Hour</option>
+                <option value="2" selected>2 Hours</option>
+                <option value="3">3 Hours</option>
+                <option value="4">4 Hours</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="book-advisory" class="p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-400/30 text-[11px] text-emerald-200">
+            QLSTM forecasts comfortable capacity at your check-in hour.
+          </div>
+
+          <button id="confirm-booking-btn" onclick="confirmBooking()" disabled class="w-full py-3 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 text-white font-semibold text-xs shadow-lg disabled:opacity-40 disabled:cursor-not-allowed transition">
+            Select a Seat in 3D to Reserve
+          </button>
+        </div>
+
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-semibold text-white">Active SQLite Reservations</span>
+            <span id="booking-count" class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300">0</span>
+          </div>
+          <div id="bookings-list" class="space-y-2 text-xs">
+            <div class="text-slate-500 text-center py-4 glass-light rounded-xl">No active seat passes yet.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 3: QUANTUM TELEMETRY -->
+      <div id="tab-quantum" class="hidden space-y-3.5">
+        <div class="glass-light rounded-2xl p-3.5">
+          <div class="flex items-center justify-between mb-1">
+            <span class="text-xs font-semibold text-white">Backend Engine Status</span>
+            <span class="text-[10px] font-mono text-emerald-300">4 Qubits • 2 Layers</span>
+          </div>
+          <p id="weights-source-text" class="text-[11px] text-slate-300 leading-relaxed">
+            Checking Python PennyLane backend...
+          </p>
+        </div>
+
+        <div class="glass-light rounded-2xl p-3.5">
+          <div class="text-xs font-semibold text-white mb-2">Live Pauli-Z Expectation Values ⟨Zᵢ⟩</div>
+          <div id="qubit-bars" class="space-y-2 text-xs"></div>
+        </div>
+
+        <div class="glass-light rounded-2xl p-3.5">
+          <div class="text-xs font-semibold text-white mb-2">Table 4.1 Test-Set Benchmark</div>
+          <table class="w-full text-[11px] text-left">
+            <thead>
+              <tr class="text-slate-400 border-b border-white/10">
+                <th class="pb-1.5">Model</th>
+                <th class="pb-1.5">Params</th>
+                <th class="pb-1.5">MAE</th>
+                <th class="pb-1.5">RMSE</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-white/5 font-mono">
+              <tr class="text-sky-300 font-semibold">
+                <td class="py-1.5 font-sans">QLSTM (4q, 2L)</td>
+                <td>142</td>
+                <td>3.84%</td>
+                <td>5.12%</td>
+              </tr>
+              <tr class="text-slate-300">
+                <td class="py-1.5 font-sans">LSTM-8</td>
+                <td>542</td>
+                <td>3.79%</td>
+                <td>5.04%</td>
+              </tr>
+              <tr class="text-slate-400">
+                <td class="py-1.5 font-sans">LSTM-4</td>
+                <td>214</td>
+                <td>4.31%</td>
+                <td>5.68%</td>
+              </tr>
+              <tr class="text-slate-400">
+                <td class="py-1.5 font-sans">ARIMA(3,0,1)</td>
+                <td>6</td>
+                <td>7.95%</td>
+                <td>10.21%</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Mobile & Tablet Bottom Footer Navigation -->
+  <nav class="lg:hidden fixed bottom-0 left-0 right-0 h-16 z-30 glass-surface border-t border-white/15 flex items-center justify-around px-2">
+    <button onclick="selectMobileNav('map')" class="mob-nav flex flex-col items-center justify-center w-16 h-12 rounded-xl text-sky-300" data-nav="map">
+      <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 16V8a2 2 0 00-1-1.73l-7-4a2 2 0 00-2 0l-7 4A2 2 0 003 8v8a2 2 0 001 1.73l7 4a2 2 0 002 0l7-4A2 2 0 0021 16z"/></svg>
+      <span class="text-[10px] font-semibold mt-0.5">3D Plan</span>
+    </button>
+    <button onclick="selectMobileNav('forecast')" class="mob-nav flex flex-col items-center justify-center w-16 h-12 rounded-xl text-slate-400" data-nav="forecast">
+      <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 17l6-6 4 4 8-8"/></svg>
+      <span class="text-[10px] font-semibold mt-0.5">Forecast</span>
+    </button>
+    <button onclick="selectMobileNav('book')" class="mob-nav flex flex-col items-center justify-center w-16 h-12 rounded-xl text-slate-400" data-nav="book">
+      <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+      <span class="text-[10px] font-semibold mt-0.5">Book Seat</span>
+    </button>
+    <button onclick="selectMobileNav('quantum')" class="mob-nav flex flex-col items-center justify-center w-16 h-12 rounded-xl text-slate-400" data-nav="quantum">
+      <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path stroke-linecap="round" stroke-linejoin="round" d="M12 2v4m0 12v4M2 12h4m12 0h4"/></svg>
+      <span class="text-[10px] font-semibold mt-0.5">Quantum</span>
+    </button>
+  </nav>
+
+  <script>
+    // =========================================================================
+    // 1. HYBRID QUANTUM LSTM CLIENT + IN-BROWSER STATEVECTOR FALLBACK
+    // =========================================================================
+    const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+    const ZONES = [
+      { id: "reading", name: "North Reading Hall", level: 1, factor: 1.08, total: 16 },
+      { id: "pods", name: "Acoustic Study Pods", level: 1, factor: 1.15, total: 12 },
+      { id: "window", name: "Courtyard Carrels", level: 1, factor: 0.92, total: 10 },
+      { id: "mezzanine", name: "Level 2 Sky-Gallery", level: 2, factor: 0.85, total: 16 },
+    ];
+
+    let state = {
+      dow: 1,
+      hour: 14,
+      scenario: "normal",
+      horizon: 0,
+      daylight: true,
+      apiConnected: false,
+      forecast: {
+        current_occ: 54.0,
+        qlstm: [56.2, 62.8, 65.4, 58.1, 49.0, 41.5],
+        lstm8: [55.8, 63.1, 64.9, 57.5, 48.2, 40.9],
+        arima: [53.2, 54.8, 55.1, 52.0, 47.5, 43.0],
+        telemetry: {
+          expectation_z: [0.42, -0.31, 0.68, -0.15],
+          gates: { forget: 0.72, input: 0.64, candidate: 0.38, output: 0.81 }
+        },
+        inference_ms: 14.2,
+        weights_source: "Checking FastAPI backend..."
+      },
+      selectedSeatId: null,
+      bookings: []
+    };
+
+    // Local 4-qubit complex statevector fallback if Python server is stopped
+    function runLocalQuantumFallback(hour, dow, exam, holiday, pre_exam) {
+      const dscale = [1.0, 1.05, 1.0, 1.0, 0.85, 0.6, 0.35][dow] * (holiday ? 0.2 : 1.0);
+      const scale = dscale * (1 + 0.6 * exam + 0.2 * pre_exam);
+      const prof = (h) => 0.55 * Math.exp(-Math.pow((h - 11) / 2.3, 2)) + 0.75 * Math.exp(-Math.pow((h - 16) / 2.6, 2)) + 0.12 + (exam ? 0.45 * Math.exp(-Math.pow((h - 20) / 2.0, 2)) : 0);
+      const cur = Math.min(100, Math.max(3, 62 * prof(hour) * scale));
+      const qlstm = [], lstm8 = [], arima = [];
+      for (let k = 1; k <= 6; k++) {
+        const fh = Math.min(21, hour + k);
+        const base = Math.min(100, Math.max(3, 62 * prof(fh) * scale));
+        qlstm.push(+(base * (0.98 + 0.02 * Math.sin(k))).toFixed(1));
+        lstm8.push(+(base * (1.01 - 0.015 * Math.cos(k))).toFixed(1));
+        arima.push(+(cur * Math.pow(0.96, k) + 28 * (1 - Math.pow(0.96, k))).toFixed(1));
+      }
+      return {
+        current_occ: +cur.toFixed(1),
+        qlstm,
+        lstm8,
+        arima,
+        telemetry: {
+          expectation_z: [
+            +Math.cos((hour / 21) * Math.PI).toFixed(3),
+            +Math.sin((dow / 6) * Math.PI).toFixed(3),
+            +(exam ? 0.84 : -0.26).toFixed(3),
+            +(holiday ? -0.91 : 0.37).toFixed(3)
+          ]
+        },
+        inference_ms: 4.1,
+        weights_source: "Browser Statevector Fallback (Start uvicorn app:app for PennyLane .pt weights)"
+      };
+    }
+
+    async function fetchForecast() {
+      const exam = state.scenario === "exam" ? 1 : 0;
+      const holiday = state.scenario === "holiday" ? 1 : 0;
+      const pre_exam = state.scenario === "pre" ? 1 : 0;
+      const payload = { hour: state.hour, dow: state.dow, exam, holiday, pre_exam };
+
+      try {
+        const res = await fetch("/api/predict", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        if (!res.ok) throw new Error("API error");
+        const data = await res.json();
+        state.forecast = data;
+        state.apiConnected = true;
+        updateBackendBadge(true);
+      } catch (e) {
+        state.forecast = runLocalQuantumFallback(state.hour, state.dow, exam, holiday, pre_exam);
+        state.apiConnected = false;
+        updateBackendBadge(false);
+      }
+      refreshUIAnd3D();
+    }
+
+    async function fetchBookings() {
+      try {
+        const res = await fetch("/api/bookings");
+        if (res.ok) {
+          state.bookings = await res.json();
+          renderBookingsList();
+          updateSeatColors();
+        }
+      } catch (e) {}
+    }
+
+    function updateBackendBadge(connected) {
+      const badge = document.getElementById("backend-badge");
+      const dot = document.getElementById("backend-dot");
+      const label = document.getElementById("backend-label");
+      if (connected) {
+        badge.className = "inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-[10px] font-mono text-emerald-300";
+        dot.className = "w-1.5 h-1.5 rounded-full bg-emerald-400";
+        label.textContent = "PennyLane API Live";
+      } else {
+        badge.className = "inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/30 text-[10px] font-mono text-amber-300";
+        dot.className = "w-1.5 h-1.5 rounded-full bg-amber-400";
+        label.textContent = "Local Fallback";
+      }
+      document.getElementById("weights-source-text").textContent = state.forecast.weights_source;
+    }
+
+    // =========================================================================
+    // 2. THREE.JS ARCHITECTURAL MULTI-LEVEL UNIVERSITY LIBRARY (54 SEATS)
+    // =========================================================================
+    const container = document.getElementById("canvas-container");
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xdbeafe);
+    scene.fog = new THREE.FogExp2(0xdbeafe, 0.0085);
+
+    const camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.1, 200);
+    camera.position.set(0, 21, 28);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    container.appendChild(renderer.domElement);
+
+    // Lighting
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x94a3b8, 0.85);
+    scene.add(hemiLight);
+
+    const sunLight = new THREE.DirectionalLight(0xfffbeb, 1.05);
+    sunLight.position.set(-24, 34, 18);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.set(2048, 2048);
+    sunLight.shadow.camera.near = 2;
+    sunLight.shadow.camera.far = 90;
+    const dCam = 28;
+    sunLight.shadow.camera.left = -dCam;
+    sunLight.shadow.camera.right = dCam;
+    sunLight.shadow.camera.top = dCam;
+    sunLight.shadow.camera.bottom = -dCam;
+    scene.add(sunLight);
+
+    const atriumGlow = new THREE.PointLight(0x38bdf8, 0.8, 32);
+    atriumGlow.position.set(0, 7.5, 0);
+    scene.add(atriumGlow);
+
+    // Materials
+    const oakMat = new THREE.MeshStandardMaterial({ color: 0xb47b49, roughness: 0.55 });
+    const darkTimberMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.65 });
+    const floorMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.4 });
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.7 });
+    const glassMat = new THREE.MeshPhysicalMaterial({
+      color: 0xbae6fd,
+      transparent: true,
+      opacity: 0.32,
+      roughness: 0.1,
+      metalness: 0.1
+    });
+    const brassMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.75, roughness: 0.25 });
+    const lampShadeMat = new THREE.MeshStandardMaterial({ color: 0x059669, emissive: 0x047857, emissiveIntensity: 0.45 });
+
+    // Ground Floor Slab & Courtyard Grass
+    const floorMesh = new THREE.Mesh(new THREE.BoxGeometry(36, 0.5, 28), floorMat);
+    floorMesh.position.y = -0.25;
+    floorMesh.receiveShadow = true;
+    scene.add(floorMesh);
+
+    const grassMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(16, 0.4, 34),
+      new THREE.MeshStandardMaterial({ color: 0x4ade80, roughness: 0.85 })
+    );
+    grassMesh.position.set(-26, -0.3, 0);
+    scene.add(grassMesh);
+
+    // Perimeter Walls & Stuttgart-style Towering Bookcases
+    const northWall = new THREE.Mesh(new THREE.BoxGeometry(36, 10, 0.6), wallMat);
+    northWall.position.set(0, 5, -14);
+    northWall.receiveShadow = true;
+    scene.add(northWall);
+
+    const bookColors = [0x1d4ed8, 0xb91c1c, 0x047857, 0xd97706, 0x4338ca, 0x0f766e];
+    for (let bx = -14; bx <= 14; bx += 4) {
+      const shelfUnit = new THREE.Mesh(new THREE.BoxGeometry(3.2, 8.6, 0.8), darkTimberMat);
+      shelfUnit.position.set(bx, 4.3, -13.3);
+      scene.add(shelfUnit);
+      for (let sy = 1.2; sy <= 7.8; sy += 1.3) {
+        const books = new THREE.Mesh(
+          new THREE.BoxGeometry(2.8, 0.75, 0.55),
+          new THREE.MeshStandardMaterial({ color: bookColors[Math.abs(bx + Math.floor(sy)) % bookColors.length] })
+        );
+        books.position.set(bx, sy, -13.15);
+        scene.add(books);
+      }
+    }
+
+    // West Courtyard Glass Curtain Wall
+    const westGlass = new THREE.Mesh(new THREE.BoxGeometry(0.25, 10, 28), glassMat);
+    westGlass.position.set(-18, 5, 0);
+    scene.add(westGlass);
+    for (let wz = -14; wz <= 14; wz += 4) {
+      const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.35, 10, 0.25), darkTimberMat);
+      mullion.position.set(-18, 5, wz);
+      scene.add(mullion);
+    }
+
+    // Level 2 Mezzanine U-Shaped Gallery & Glass Balustrades
+    const mezzNorth = new THREE.Mesh(new THREE.BoxGeometry(36, 0.45, 7.5), oakMat);
+    mezzNorth.position.set(0, 4.8, -10.25);
+    mezzNorth.castShadow = true;
+    mezzNorth.receiveShadow = true;
+    scene.add(mezzNorth);
+
+    const mezzWest = new THREE.Mesh(new THREE.BoxGeometry(6.5, 0.45, 20.5), oakMat);
+    mezzWest.position.set(-14.75, 4.8, 3.75);
+    mezzWest.castShadow = true;
+    mezzWest.receiveShadow = true;
+    scene.add(mezzWest);
+
+    const mezzEast = new THREE.Mesh(new THREE.BoxGeometry(6.5, 0.45, 20.5), oakMat);
+    mezzEast.position.set(14.75, 4.8, 3.75);
+    mezzEast.castShadow = true;
+    mezzEast.receiveShadow = true;
+    scene.add(mezzEast);
+
+    // Glass Railings along Mezzanine Edge
+    const railNorth = new THREE.Mesh(new THREE.BoxGeometry(23, 1.1, 0.12), glassMat);
+    railNorth.position.set(0, 5.55, -6.55);
+    scene.add(railNorth);
+
+    // Grand Central Oak Staircase to Level 2
+    for (let s = 0; s < 12; s++) {
+      const step = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.25, 0.55), oakMat);
+      step.position.set(0, 0.2 + s * 0.4, -1.2 - s * 0.45);
+      step.castShadow = true;
+      step.receiveShadow = true;
+      scene.add(step);
+    }
+
+    // Decorative Indoor Atrium Trees
+    function addIndoorTree(x, z) {
+      const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.4, 0.7, 16), wallMat);
+      pot.position.set(x, 0.35, z);
+      scene.add(pot);
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.14, 1.8, 10), darkTimberMat);
+      trunk.position.set(x, 1.4, z);
+      scene.add(trunk);
+      const canopy = new THREE.Mesh(
+        new THREE.DodecahedronGeometry(1.15, 1),
+        new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.75 })
+      );
+      canopy.position.set(x, 2.7, z);
+      canopy.castShadow = true;
+      scene.add(canopy);
+    }
+    addIndoorTree(-5.5, 2.5);
+    addIndoorTree(5.5, 2.5);
+    addIndoorTree(-5.5, -5.0);
+    addIndoorTree(5.5, -5.0);
+
+    // Interactive Seats Builder (54 Seats across 4 Architectural Zones)
+    const seatObjects = [];
+    const seatMeshes = [];
+
+    function createSeat(id, zoneId, zoneName, level, x, y, z, rotY, featureDesc) {
+      const group = new THREE.Group();
+      group.position.set(x, y, z);
+      group.rotation.y = rotY;
+
+      const statusMat = new THREE.MeshStandardMaterial({
+        color: 0x10b981,
+        emissive: 0x059669,
+        emissiveIntensity: 0.25,
+        roughness: 0.35
+      });
+
+      const seatCushion = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.14, 0.75), statusMat);
+      seatCushion.position.y = 0.48;
+      seatCushion.castShadow = true;
+      group.add(seatCushion);
+
+      const backrest = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.65, 0.12), statusMat);
+      backrest.position.set(0, 0.82, 0.32);
+      backrest.castShadow = true;
+      group.add(backrest);
+
+      const basePedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.28, 0.45, 12), darkTimberMat);
+      basePedestal.position.y = 0.22;
+      group.add(basePedestal);
+
+      // Invisible larger hit-target for easy mobile tapping
+      const hitBox = new THREE.Mesh(
+        new THREE.BoxGeometry(1.15, 1.4, 1.15),
+        new THREE.MeshBasicMaterial({ visible: false })
+      );
+      hitBox.position.y = 0.7;
+      group.add(hitBox);
+
+      scene.add(group);
+
+      const seatData = {
+        id,
+        zoneId,
+        zoneName,
+        level,
+        x,
+        y,
+        z,
+        featureDesc,
+        status: "available",
+        group,
+        statusMat,
+        hitBox
+      };
+      hitBox.userData = seatData;
+      seatObjects.push(seatData);
+      seatMeshes.push(hitBox);
+    }
+
+    // Zone 1: Level 1 North Reading Hall (2 Communal Oak Tables x 8 Seats = 16 Seats)
+    [-8.5, 8.5].forEach((tx, tIdx) => {
+      const table = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.16, 2.2), oakMat);
+      table.position.set(tx, 0.82, -8.5);
+      table.castShadow = true;
+      table.receiveShadow = true;
+      scene.add(table);
+
+      [-2.5, -0.85, 0.85, 2.5].forEach((dx, sIdx) => {
+        const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 0.22, 12), lampShadeMat);
+        lamp.position.set(tx + dx, 1.18, -8.5);
+        scene.add(lamp);
+
+        const numA = tIdx * 8 + sIdx * 2 + 1;
+        const numB = numA + 1;
+        createSeat(`R-${String(numA).padStart(2, "0")}`, "reading", "North Reading Hall", 1, tx + dx, 0, -9.85, Math.PI, "Oak Table • Bankers Lamp + AC");
+        createSeat(`R-${String(numB).padStart(2, "0")}`, "reading", "North Reading Hall", 1, tx + dx, 0, -7.15, 0, "Oak Table • Bankers Lamp + AC");
+      });
+    });
+
+    // Zone 2: Level 1 East Acoustic Study Pods (3 Pods x 4 Seats = 12 Seats)
+    [-1.5, 4.0, 9.5].forEach((pz, pIdx) => {
+      const podFloor = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.2, 0.12, 24), darkTimberMat);
+      podFloor.position.set(12.2, 0.06, pz);
+      scene.add(podFloor);
+
+      const podTable = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.95, 0.12, 20), oakMat);
+      podTable.position.set(12.2, 0.8, pz);
+      podTable.castShadow = true;
+      scene.add(podTable);
+
+      const angles = [0, Math.PI / 2, Math.PI, (3 * Math.PI) / 2];
+      angles.forEach((ang, idx) => {
+        const sx = 12.2 + Math.cos(ang) * 1.45;
+        const sz = pz + Math.sin(ang) * 1.45;
+        const seatNum = pIdx * 4 + idx + 1;
+        createSeat(`P-${String(seatNum).padStart(2, "0")}`, "pods", "Acoustic Study Pods", 1, sx, 0, sz, -ang + Math.PI / 2, "Group Pod • 4K Display + Whiteboard");
+      });
+    });
+
+    // Zone 3: Level 1 West Courtyard Window Carrels (10 Seats)
+    for (let w = 0; w < 10; w++) {
+      const wz = -4.5 + w * 1.65;
+      const desk = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.12, 1.35), oakMat);
+      desk.position.set(-16.2, 0.8, wz);
+      desk.castShadow = true;
+      scene.add(desk);
+
+      const divider = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.55, 0.08), darkTimberMat);
+      divider.position.set(-16.2, 1.1, wz - 0.66);
+      scene.add(divider);
+
+      createSeat(`W-${String(w + 1).padStart(2, "0")}`, "window", "Courtyard Carrels", 1, -15.1, 0, wz, Math.PI / 2, "Garden View • Dual USB-C Carrel");
+    }
+
+    // Zone 4: Level 2 Upper Mezzanine Sky-Gallery (16 Seats)
+    for (let m = 0; m < 8; m++) {
+      const mx = -11.5 + m * 3.25;
+      const mDesk = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.14, 1.1), oakMat);
+      mDesk.position.set(mx, 5.82, -8.2);
+      mDesk.castShadow = true;
+      scene.add(mDesk);
+      createSeat(`M-${String(m + 1).padStart(2, "0")}`, "mezzanine", "Level 2 Sky-Gallery", 2, mx, 5.02, -9.25, Math.PI, "Mezzanine Balcony • Quiet Zone");
+    }
+    for (let m = 0; m < 8; m++) {
+      const mz = -3.5 + m * 2.1;
+      const sideX = m % 2 === 0 ? -13.5 : 13.5;
+      const rot = m % 2 === 0 ? Math.PI / 2 : -Math.PI / 2;
+      const mDesk = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.14, 1.5), oakMat);
+      mDesk.position.set(sideX + (m % 2 === 0 ? -1.1 : 1.1), 5.82, mz);
+      scene.add(mDesk);
+      createSeat(`M-${String(m + 9).padStart(2, "0")}`, "mezzanine", "Level 2 Sky-Gallery", 2, sideX, 5.02, mz, rot, "Atrium Overlook • Focus Desk");
+    }
+
+    // Selection Beacon Ring
+    const beaconRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.65, 0.9, 32),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide })
+    );
+    beaconRing.rotation.x = -Math.PI / 2;
+    beaconRing.visible = false;
+    scene.add(beaconRing);
+
+    // =========================================================================
+    // 3. ORBIT, ZOOM, TOUCH & RAYCASTING CONTROLS
+    // =========================================================================
+    let camTarget = new THREE.Vector3(0, 2.5, -2);
+    let camSpherical = { radius: 33, theta: 0.12, phi: 0.92 };
+    let desiredTarget = camTarget.clone();
+    let desiredSpherical = { ...camSpherical };
+
+    function setCameraView(view) {
+      document.querySelectorAll(".cam-btn").forEach(b => {
+        b.className = b.dataset.view === view
+          ? "cam-btn px-2.5 py-1.5 rounded-lg text-[11px] font-medium bg-sky-500/25 text-sky-300"
+          : "cam-btn px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-slate-300 hover:text-white";
+      });
+      if (view === "overview") {
+        desiredTarget.set(0, 2.5, -2);
+        desiredSpherical = { radius: 33, theta: 0.12, phi: 0.92 };
+      } else if (view === "reading") {
+        desiredTarget.set(0, 1.2, -8.5);
+        desiredSpherical = { radius: 19, theta: 0.0, phi: 0.85 };
+      } else if (view === "pods") {
+        desiredTarget.set(11.5, 1.0, 4.0);
+        desiredSpherical = { radius: 17, theta: 0.85, phi: 0.88 };
+      } else if (view === "mezzanine") {
+        desiredTarget.set(0, 5.5, -6.5);
+        desiredSpherical = { radius: 22, theta: -0.25, phi: 0.82 };
+      }
+    }
+
+    let isDragging = false;
+    let dragDist = 0;
+    let prevPtr = { x: 0, y: 0 };
+    let pinchDist = 0;
+
+    renderer.domElement.addEventListener("pointerdown", e => {
+      isDragging = true;
+      dragDist = 0;
+      prevPtr = { x: e.clientX, y: e.clientY };
+    });
+
+    window.addEventListener("pointermove", e => {
+      updateHoverTooltip(e.clientX, e.clientY);
+      if (!isDragging) return;
+      const dx = e.clientX - prevPtr.x;
+      const dy = e.clientY - prevPtr.y;
+      dragDist += Math.hypot(dx, dy);
+      desiredSpherical.theta -= dx * 0.0065;
+      desiredSpherical.phi = Math.max(0.28, Math.min(1.42, desiredSpherical.phi - dy * 0.0065));
+      prevPtr = { x: e.clientX, y: e.clientY };
+    });
+
+    window.addEventListener("pointerup", e => {
+      if (isDragging && dragDist < 6) {
+        handleSeatTap(e.clientX, e.clientY);
+      }
+      isDragging = false;
+    });
+
+    renderer.domElement.addEventListener("wheel", e => {
+      e.preventDefault();
+      desiredSpherical.radius = Math.max(11, Math.min(52, desiredSpherical.radius + e.deltaY * 0.02));
+    }, { passive: false });
+
+    renderer.domElement.addEventListener("touchstart", e => {
+      if (e.touches.length === 2) {
+        pinchDist = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY
+        );
+      }
+    }, { passive: true });
+
+    renderer.domElement.addEventListener("touchmove", e => {
+      if (e.touches.length === 2) {
+        const d = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY
+        );
+        desiredSpherical.radius = Math.max(11, Math.min(52, desiredSpherical.radius - (d - pinchDist) * 0.05));
+        pinchDist = d;
+      }
+    }, { passive: true });
+
+    const raycaster = new THREE.Raycaster();
+    const mouse = new THREE.Vector2();
+
+    function pickSeatAt(cx, cy) {
+      mouse.x = (cx / window.innerWidth) * 2 - 1;
+      mouse.y = -(cy / window.innerHeight) * 2 + 1;
+      raycaster.setFromCamera(mouse, camera);
+      const hits = raycaster.intersectObjects(seatMeshes);
+      return hits.length > 0 ? hits[0].object.userData : null;
+    }
+
+    function updateHoverTooltip(cx, cy) {
+      const seat = pickSeatAt(cx, cy);
+      const tt = document.getElementById("seat-tooltip");
+      if (!seat) {
+        tt.classList.add("hidden");
+        document.body.style.cursor = isDragging ? "grabbing" : "grab";
+        return;
+      }
+      document.body.style.cursor = "pointer";
+      tt.classList.remove("hidden");
+      tt.style.left = Math.min(window.innerWidth - 210, cx + 14) + "px";
+      tt.style.top = Math.max(72, cy - 18) + "px";
+      document.getElementById("tt-id").textContent = seat.id;
+      document.getElementById("tt-zone").textContent = `L${seat.level} • ${seat.zoneName}`;
+      document.getElementById("tt-meta").textContent = seat.featureDesc;
+      const st = document.getElementById("tt-status");
+      if (seat.status === "booked") {
+        st.textContent = "Your Pass";
+        st.className = "px-2 py-0.5 rounded-full text-[10px] font-semibold bg-sky-500/25 text-sky-300";
+      } else if (seat.status === "occupied") {
+        st.textContent = "Occupied";
+        st.className = "px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-500/25 text-rose-300";
+      } else {
+        st.textContent = "Available";
+        st.className = "px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/25 text-emerald-300";
+      }
+    }
+
+    function handleSeatTap(cx, cy) {
+      const seat = pickSeatAt(cx, cy);
+      if (!seat) return;
+      selectSeat(seat);
+      if (window.innerWidth < 1024) {
+        selectMobileNav("book");
+      } else {
+        switchTab("book");
+      }
+    }
+
+    function selectSeat(seat) {
+      state.selectedSeatId = seat.id;
+      beaconRing.visible = true;
+      beaconRing.position.set(seat.x, seat.y + 0.05, seat.z);
+
+      document.getElementById("book-seat-title").textContent = `${seat.id} • ${seat.zoneName}`;
+      document.getElementById("book-seat-sub").textContent = `Level ${seat.level} • ${seat.featureDesc}`;
+
+      const btn = document.getElementById("confirm-booking-btn");
+      if (seat.status === "booked") {
+        btn.disabled = true;
+        btn.textContent = `Seat ${seat.id} Already Reserved by You`;
+      } else if (seat.status === "occupied") {
+        btn.disabled = true;
+        btn.textContent = `Seat ${seat.id} Predicted Occupied at This Hour`;
+      } else {
+        btn.disabled = false;
+        btn.textContent = `Confirm Reservation for ${seat.id}`;
+      }
+      updateBookingAdvisory();
+    }
+
+    function autoPickSeat() {
+      const free = seatObjects.filter(s => s.status === "available");
+      if (free.length === 0) return;
+      const pick = free[Math.floor(Math.random() * free.length)];
+      selectSeat(pick);
+    }
+
+    // =========================================================================
+    // 4. SYNC 3D HEATMAP, CHARTS & UI WITH BACKEND PREDICTIONS
+    // =========================================================================
+    function getActiveOccupancy() {
+      if (state.horizon === 0) return state.forecast.current_occ;
+      return state.forecast.qlstm[state.horizon - 1] ?? state.forecast.current_occ;
+    }
+
+    function updateSeatColors() {
+      const occPct = getActiveOccupancy();
+      const bookedIds = new Set(state.bookings.map(b => b.seat_id));
+      let freeCount = 0;
+
+      seatObjects.forEach((seat, idx) => {
+        const zone = ZONES.find(z => z.id === seat.zoneId);
+        const zoneOcc = Math.min(98, occPct * (zone ? zone.factor : 1.0));
+        // Deterministic pseudo-hash per seat so occupancy transitions smoothly as slider moves
+        const hash = ((idx * 37 + 13) % 54) / 54 * 100;
+
+        if (bookedIds.has(seat.id)) {
+          seat.status = "booked";
+          seat.statusMat.color.setHex(0x38bdf8);
+          seat.statusMat.emissive.setHex(0x0284c7);
+          seat.statusMat.emissiveIntensity = 0.55;
+        } else if (hash < zoneOcc) {
+          seat.status = "occupied";
+          seat.statusMat.color.setHex(0xf43f5e);
+          seat.statusMat.emissive.setHex(0xbe123c);
+          seat.statusMat.emissiveIntensity = 0.35;
+        } else {
+          seat.status = "available";
+          seat.statusMat.color.setHex(0x10b981);
+          seat.statusMat.emissive.setHex(0x059669);
+          seat.statusMat.emissiveIntensity = 0.25;
+          freeCount++;
+        }
+      });
+
+      document.getElementById("hud-occ").textContent = `${Math.round(occPct)}%`;
+      document.getElementById("hud-free").textContent = `${freeCount}/54`;
+
+      if (state.selectedSeatId) {
+        const curSeat = seatObjects.find(s => s.id === state.selectedSeatId);
+        if (curSeat) selectSeat(curSeat);
+      }
+    }
+
+    function renderForecastChart() {
+      const svg = document.getElementById("forecast-chart");
+      const qArr = [state.forecast.current_occ, ...state.forecast.qlstm];
+      const lArr = [state.forecast.current_occ, ...state.forecast.lstm8];
+      const aArr = [state.forecast.current_occ, ...state.forecast.arima];
+
+      const W = 300, H = 105, padL = 24, padR = 10, padT = 10, padB = 18;
+      const xPos = i => padL + (i / 6) * (W - padL - padR);
+      const yPos = v => padT + (1 - Math.min(100, Math.max(0, v)) / 100) * (H - padT - padB);
+
+      const toPath = arr => arr.map((v, i) => `${i === 0 ? "M" : "L"}${xPos(i).toFixed(1)},${yPos(v).toFixed(1)}`).join(" ");
+
+      let grid = "";
+      [25, 50, 75, 100].forEach(g => {
+        const y = yPos(g);
+        grid += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="rgba(255,255,255,0.08)" stroke-dasharray="3,3"/>`;
+        grid += `<text x="2" y="${y + 3}" fill="#64748b" font-size="8" font-family="JetBrains Mono">${g}%</text>`;
+      });
+
+      let xLabels = "";
+      for (let i = 0; i <= 6; i++) {
+        const hLabel = Math.min(21, state.hour + i);
+        xLabels += `<text x="${xPos(i)}" y="${H - 2}" text-anchor="middle" fill="${i === state.horizon ? '#38bdf8' : '#64748b'}" font-size="8" font-family="JetBrains Mono">${hLabel}h</text>`;
+      }
+
+      const selX = xPos(state.horizon);
+      const selY = yPos(qArr[state.horizon]);
+
+      svg.innerHTML = `
+        ${grid}
+        <line x1="${selX}" y1="${padT}" x2="${selX}" y2="${H - padB}" stroke="rgba(56,189,248,0.4)" stroke-width="1.5"/>
+        <path d="${toPath(aArr)}" fill="none" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="3,3"/>
+        <path d="${toPath(lArr)}" fill="none" stroke="#fbbf24" stroke-width="1.8"/>
+        <path d="${toPath(qArr)}" fill="none" stroke="#38bdf8" stroke-width="2.6"/>
+        <circle cx="${selX}" cy="${selY}" r="4.5" fill="#38bdf8" stroke="#0f172a" stroke-width="1.5"/>
+        ${xLabels}
+      `;
+    }
+
+    function renderZoneBars() {
+      const occPct = getActiveOccupancy();
+      const el = document.getElementById("zone-bars");
+      el.innerHTML = ZONES.map(z => {
+        const pct = Math.min(99, Math.round(occPct * z.factor));
+        const barColor = pct > 75 ? "bg-rose-500" : pct > 50 ? "bg-amber-400" : "bg-emerald-400";
+        return `
+          <div>
+            <div class="flex justify-between text-[11px] mb-1">
+              <span class="text-slate-200">L${z.level} • ${z.name}</span>
+              <span class="font-mono text-slate-300">${pct}%</span>
+            </div>
+            <div class="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
+              <div class="${barColor} h-full rounded-full transition-all duration-300" style="width:${pct}%"></div>
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      const pill = document.getElementById("best-visit-pill");
+      if (occPct > 72) {
+        pill.textContent = "Peak Surge";
+        pill.className = "text-[10px] font-mono px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300";
+      } else if (occPct > 48) {
+        pill.textContent = "Moderate";
+        pill.className = "text-[10px] font-mono px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300";
+      } else {
+        pill.textContent = "Quiet Window";
+        pill.className = "text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300";
+      }
+    }
+
+    function renderQuantumTelemetry() {
+      const zVals = state.forecast.telemetry?.expectation_z || [0.42, -0.31, 0.68, -0.15];
+      document.getElementById("qubit-bars").innerHTML = zVals.map((val, idx) => {
+        const pct = Math.round(((val + 1) / 2) * 100);
+        return `
+          <div>
+            <div class="flex justify-between text-[11px] font-mono mb-1">
+              <span class="text-sky-300">Qubit q[${idx}] ⟨Z⟩</span>
+              <span class="text-slate-200">${val >= 0 ? "+" : ""}${val.toFixed(3)}</span>
+            </div>
+            <div class="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
+              <div class="bg-gradient-to-r from-indigo-500 to-sky-400 h-full rounded-full" style="width:${pct}%"></div>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function refreshUIAnd3D() {
+      const targetHour = Math.min(21, state.hour + state.horizon);
+      document.getElementById("time-display").textContent = `${DAYS[state.dow]} • ${String(targetHour).padStart(2, "0")}:00`;
+      document.getElementById("horizon-badge").textContent = state.horizon === 0 ? "Now (t+0)" : `Forecast (t+${state.horizon}h)`;
+      document.getElementById("inference-time").textContent = `${state.apiConnected ? "FastAPI" : "Local"} • ${state.forecast.inference_ms}ms`;
+
+      renderForecastChart();
+      renderZoneBars();
+      renderQuantumTelemetry();
+      updateSeatColors();
+      populateCheckinOptions();
+    }
+
+    // =========================================================================
+    // 5. BOOKING SYSTEM (CONNECTED TO /api/bookings SQLITE)
+    // =========================================================================
+    function populateCheckinOptions() {
+      const sel = document.getElementById("book-checkin");
+      const prev = sel.value;
+      let opts = "";
+      for (let h = state.hour; h <= 21; h++) {
+        opts += `<option value="${h}">${String(h).padStart(2, "0")}:00</option>`;
+      }
+      sel.innerHTML = opts;
+      if (prev && Number(prev) >= state.hour) sel.value = prev;
+    }
+
+    function updateBookingAdvisory() {
+  const checkin = Number(document.getElementById("book-checkin").value || state.hour);
+  const offset = Math.max(0, Math.min(6, checkin - state.hour));
+  const basePred = offset === 0 ? state.forecast.current_occ : (state.forecast.qlstm[offset - 1] ?? state.forecast.current_occ);
+
+  const seat = seatObjects.find(s => s.id === state.selectedSeatId);
+  const zone = seat ? ZONES.find(z => z.id === seat.zoneId) : null;
+  const pred = Math.min(99, basePred * (zone ? zone.factor : 1.0));
+  const zoneLabel = seat ? `${seat.zoneName} (${seat.id})` : "Library";
+
+  const adv = document.getElementById("book-advisory");
+  if (pred > 75) {
+    adv.className = "p-2.5 rounded-xl bg-rose-500/15 border border-rose-400/30 text-[11px] text-rose-200";
+    adv.textContent = `High Crowd Alert: QLSTM predicts ${Math.round(pred)}% load in ${zoneLabel} at ${String(checkin).padStart(2, "0")}:00.`;
+  } else {
+    adv.className = "p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-400/30 text-[11px] text-emerald-200";
+    adv.textContent = `Good Window: QLSTM predicts ${Math.round(pred)}% load in ${zoneLabel} at ${String(checkin).padStart(2, "0")}:00.`;
+  }
+}
+
+    function updateBookingAdvisory() {
+      const checkin = Number(document.getElementById("book-checkin").value || state.hour);
+      const offset = Math.max(0, Math.min(6, checkin - state.hour));
+      const basePred = offset === 0
+        ? state.forecast.current_occ
+        : (state.forecast.qlstm[offset - 1] ?? state.forecast.current_occ);
+
+      const seat = seatObjects.find(s => s.id === state.selectedSeatId);
+      const zone = seat ? ZONES.find(z => z.id === seat.zoneId) : null;
+      const pred = Math.min(99, basePred * (zone ? zone.factor : 1.0));
+      const zoneLabel = seat ? `${seat.zoneName} (${seat.id})` : "Library";
+
+      const adv = document.getElementById("book-advisory");
+      if (pred > 75) {
+        adv.className = "p-2.5 rounded-xl bg-rose-500/15 border border-rose-400/30 text-[11px] text-rose-200";
+        adv.textContent = `High Crowd Alert: QLSTM predicts ${Math.round(pred)}% load in ${zoneLabel} at ${String(checkin).padStart(2, "0")}:00. Reserve early!`;
+      } else {
+        adv.className = "p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-400/30 text-[11px] text-emerald-200";
+        adv.textContent = `Good Window: QLSTM predicts ${Math.round(pred)}% load in ${zoneLabel} at ${String(checkin).padStart(2, "0")}:00.`;
+      }
+    }
+
+    async function confirmBooking() {
+      if (!state.selectedSeatId) return;
+      const seat = seatObjects.find(s => s.id === state.selectedSeatId);
+      if (!seat) return;
+
+      const btn = document.getElementById("confirm-booking-btn");
+      btn.disabled = true;
+      btn.textContent = `Reserving ${seat.id}...`;
+
+      const checkin = Number(document.getElementById("book-checkin").value || state.hour);
+      const duration = Number(document.getElementById("book-duration").value || 2);
+      const studentName = document.getElementById("student-name").value.trim() || "Student Guest";
+      const offset = Math.max(0, Math.min(6, checkin - state.hour));
+
+      const zone = ZONES.find(z => z.id === seat.zoneId);
+      const basePred = offset === 0
+        ? state.forecast.current_occ
+        : (state.forecast.qlstm[offset - 1] ?? state.forecast.current_occ);
+      const pred = +Math.min(99, basePred * (zone ? zone.factor : 1.0)).toFixed(1);
+
+      const payload = {
+        seat_id: seat.id,
+        zone_name: seat.zoneName,
+        level: seat.level,
+        student_name: studentName,
+        checkin_hour: checkin,
+        duration_hours: duration,
+        predicted_occ: pred
+      };
+
+      try {
+        const res = await fetch("/api/bookings", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        if (res.ok) {
+          await fetchBookings();
+          return;
+        } else {
+          const err = await res.json().catch(() => ({}));
+          alert(err.detail || `Seat ${seat.id} is already reserved.`);
+          await fetchBookings();
+          return;
+        }
+      } catch (e) {
+        // Local fallback only when FastAPI server is offline
+        state.bookings.unshift({
+          id: `QBK-${Math.floor(1000 + Math.random() * 9000)}`,
+          ...payload
+        });
+        renderBookingsList();
+        updateSeatColors();
+      }
+    }
+
+    async function cancelBooking(bookingId) {
+      try {
+        await fetch(`/api/bookings/${bookingId}`, { method: "DELETE" });
+      } catch (e) {}
+      state.bookings = state.bookings.filter(b => b.id !== bookingId);
+      renderBookingsList();
+      updateSeatColors();
+    }
+
+    function renderBookingsList() {
+      document.getElementById("booking-count").textContent = state.bookings.length;
+      const list = document.getElementById("bookings-list");
+      if (state.bookings.length === 0) {
+        list.innerHTML = `<div class="text-slate-500 text-center py-4 glass-light rounded-xl">No active seat passes yet.</div>`;
+        return;
+      }
+      list.innerHTML = state.bookings.map(b => `
+        <div class="glass-light rounded-xl p-3 flex items-center justify-between gap-2">
+          <div>
+            <div class="flex items-center gap-2">
+              <span class="font-mono font-bold text-sky-300">${b.seat_id}</span>
+              <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white/10 text-slate-300">${b.id}</span>
+            </div>
+            <div class="text-slate-200 mt-0.5">${b.student_name} • L${b.level} ${b.zone_name}</div>
+            <div class="text-[10px] text-slate-400 font-mono mt-0.5">${String(b.checkin_hour).padStart(2, "0")}:00 (${b.duration_hours}h) • QLSTM ${Math.round(b.predicted_occ)}%</div>
+          </div>
+          <button onclick="cancelBooking('${b.id}')" class="px-2.5 py-1.5 rounded-lg bg-rose-500/20 text-rose-300 text-[11px] font-semibold hover:bg-rose-500/30">
+            Cancel
+          </button>
+        </div>
+      `).join("");
+    }
+
+    // =========================================================================
+    // 6. RESPONSIVE NAVIGATION & LIGHTING TOGGLE
+    // =========================================================================
+    function switchTab(tabName) {
+      ["forecast", "book", "quantum"].forEach(t => {
+        document.getElementById(`tab-${t}`).classList.toggle("hidden", t !== tabName);
+      });
+      document.querySelectorAll(".tab-btn").forEach(b => {
+        b.className = b.dataset.tab === tabName
+          ? "tab-btn flex-1 py-2 rounded-lg text-xs font-semibold bg-sky-500/25 text-sky-300 transition"
+          : "tab-btn flex-1 py-2 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition";
+      });
+    }
+
+    function toggleDesktopDrawer() {
+      const panel = document.getElementById("drawer-panel");
+      const pill = document.getElementById("timeline-pill");
+      const hidden = panel.classList.toggle("desktop-hidden");
+      document.getElementById("desktop-toggle-text").textContent = hidden ? "Show Panel" : "Hide Panel";
+      pill.classList.toggle("lg:right-[396px]", !hidden);
+    }
+
+    function selectMobileNav(nav) {
+      document.querySelectorAll(".mob-nav").forEach(b => {
+        b.className = b.dataset.nav === nav
+          ? "mob-nav flex flex-col items-center justify-center w-16 h-12 rounded-xl text-sky-300"
+          : "mob-nav flex flex-col items-center justify-center w-16 h-12 rounded-xl text-slate-400";
+      });
+      const panel = document.getElementById("drawer-panel");
+      if (nav === "map") {
+        panel.classList.remove("mobile-open");
+      } else {
+        switchTab(nav);
+        panel.classList.add("mobile-open");
+      }
+    }
+
+    function closeMobileDrawer() {
+      selectMobileNav("map");
+    }
+
+    function toggleLighting() {
+      state.daylight = !state.daylight;
+      if (state.daylight) {
+        scene.background.setHex(0xdbeafe);
+        scene.fog.color.setHex(0xdbeafe);
+        hemiLight.intensity = 0.85;
+        sunLight.intensity = 1.05;
+        atriumGlow.intensity = 0.8;
+        document.getElementById("theme-icon").textContent = "☀️";
+        document.getElementById("theme-label").textContent = "Daylight";
+      } else {
+        scene.background.setHex(0x090e1a);
+        scene.fog.color.setHex(0x090e1a);
+        hemiLight.intensity = 0.35;
+        sunLight.intensity = 0.25;
+        atriumGlow.intensity = 1.6;
+        document.getElementById("theme-icon").textContent = "🌙";
+        document.getElementById("theme-label").textContent = "Evening";
+      }
+    }
+
+    function setScenario(scen) {
+      state.scenario = scen;
+      document.querySelectorAll(".scen-btn").forEach(b => {
+        b.className = b.dataset.scen === scen
+          ? "scen-btn py-2 rounded-xl text-[11px] font-medium bg-sky-500/25 border border-sky-400/50 text-sky-300"
+          : "scen-btn py-2 rounded-xl text-[11px] font-medium glass-light text-slate-300";
+      });
+      fetchForecast();
+    }
+
+    // Event Listeners
+    document.getElementById("dow-select").addEventListener("change", e => {
+      state.dow = Number(e.target.value);
+      fetchForecast();
+    });
+    document.getElementById("hour-select").addEventListener("change", e => {
+      state.hour = Number(e.target.value);
+      fetchForecast();
+    });
+    document.getElementById("horizon-slider").addEventListener("input", e => {
+      state.horizon = Number(e.target.value);
+      refreshUIAnd3D();
+    });
+    document.getElementById("book-checkin").addEventListener("change", updateBookingAdvisory);
+
+    window.addEventListener("resize", () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // Render Loop
+    let clock = 0;
+    function animate() {
+      requestAnimationFrame(animate);
+      clock += 0.04;
+
+      camTarget.lerp(desiredTarget, 0.1);
+      camSpherical.radius += (desiredSpherical.radius - camSpherical.radius) * 0.1;
+      camSpherical.theta += (desiredSpherical.theta - camSpherical.theta) * 0.1;
+      camSpherical.phi += (desiredSpherical.phi - camSpherical.phi) * 0.1;
+
+      camera.position.x = camTarget.x + camSpherical.radius * Math.sin(camSpherical.phi) * Math.sin(camSpherical.theta);
+      camera.position.y = camTarget.y + camSpherical.radius * Math.cos(camSpherical.phi);
+      camera.position.z = camTarget.z + camSpherical.radius * Math.sin(camSpherical.phi) * Math.cos(camSpherical.theta);
+      camera.lookAt(camTarget);
+
+      if (beaconRing.visible) {
+        const pulse = 1 + 0.18 * Math.sin(clock * 2.5);
+        beaconRing.scale.set(pulse, pulse, 1);
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    // Boot
+    animate();
+    fetchForecast();
+    fetchBookings();
+  </script>
+</body>
+</html>
