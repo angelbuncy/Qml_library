@@ -1,0 +1,28 @@
+# Python
+venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+dist/
+build/
+
+# Database (runtime artifact — not part of source)
+bookings.db
+
+# Trained model weights (large binary — download separately from Colab)
+qlstm.pt
+
+# Environment variables
+.env
+
+# IDE
+.idea/
+.vscode/
+*.iml
+
+# OS
+.DS_Store
+Thumbs.db
